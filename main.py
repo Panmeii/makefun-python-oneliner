@@ -7,6 +7,8 @@ it writes anything out, that the line is real, runnable code:
   1. compile() the line — the syntax must be valid Python.
   2. Execute the line in a sandbox namespace, capturing its stdout.
   3. Check the captured output against the expected result.
+  3b. Re-run the same anonymous recursion over a different nested
+      input, to prove the pattern is reusable and not a one-off print.
   4. Only then print the line and write the very same bytes to
      $MAKEFUN_OUTPUT_DIR/entry.txt, and read the file back to confirm
      the round-trip is byte-identical.
@@ -76,6 +78,26 @@ def main() -> int:
             f"entry printed {actual!r}, expected {EXPECTED_OUTPUT!r}"
         )
     print(f"execution: OK (printed {actual!r})")
+
+    # -- Gate 3b: the pattern must be reusable, not a one-off print:
+    #    run the same anonymous recursion over a different nested
+    #    input and demand the correct flattening.
+    variant = ENTRY.replace(
+        "[[1,[2,[3]]],4,[5,[6,7]]]", "[[9,[8]],7]", 1
+    )
+    if variant == ENTRY:
+        raise fail("could not build reuse variant: input literal not found")
+    buffer2 = io.StringIO()
+    try:
+        with redirect_stdout(buffer2):
+            exec(compile(variant, "<variant>", "exec"), {"__name__": "__main__"})
+    except Exception as exc:  # noqa: BLE001 - any runtime error fails
+        raise fail(f"reuse variant raised: {type(exc).__name__}: {exc}")
+    if buffer2.getvalue().strip() != "[9, 8, 7]":
+        raise fail(
+            f"reuse variant printed {buffer2.getvalue().strip()!r}, expected '[9, 8, 7]'"
+        )
+    print("reuse: OK (same pattern flattens [[9,[8]],7] to [9, 8, 7])")
 
     # -- Gate 4: write the exact same bytes to entry.txt and read
     #    them back, so the submitted text is byte-identical to the
